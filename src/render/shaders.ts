@@ -248,10 +248,10 @@ fn sampleShadow(worldPos : vec3<f32>, NdotL : f32) -> f32 {
 fn fs_main(input : VSOut) -> @location(0) vec4<f32> {
   let kind = object.uvFlags.z;
   let alphaMode = object.uvFlags.w;
-  var baseColor = object.baseColor * textureSample(baseColorTex, texSampler, input.uv);
+  var baseColor = object.baseColor * textureSampleLevel(baseColorTex, texSampler, input.uv, 0.0);
   if (kind == 4.0) {
     let h = input.worldPos.y;
-    let flat = abs(input.normal.y);
+    let flatness = abs(input.normal.y);
     var grass = vec3<f32>(0.22, 0.42, 0.14);
     var rock = vec3<f32>(0.38, 0.36, 0.34);
     var sand = vec3<f32>(0.62, 0.55, 0.38);
@@ -259,13 +259,13 @@ fn fs_main(input : VSOut) -> @location(0) vec4<f32> {
     var c = mix(sand, grass, saturate1(smoothstep(0.4, 2.2, h)));
     c = mix(c, rock, saturate1(smoothstep(3.5, 9.0, h)));
     c = mix(c, snow, saturate1(smoothstep(12.0, 18.0, h)));
-    c = mix(rock, c, saturate1(flat * 1.6));
+    c = mix(rock, c, saturate1(flatness * 1.6));
     baseColor = vec4<f32>(c, 1.0);
   }
   if (alphaMode == 1.0 && baseColor.a < object.params.w) { discard; }
   var N = normalize(input.normal);
   if (kind != 4.0) {
-    let sampled = textureSample(normalTex, texSampler, input.uv).xyz * 2.0 - vec3<f32>(1.0);
+    let sampled = textureSampleLevel(normalTex, texSampler, input.uv, 0.0).xyz * 2.0 - vec3<f32>(1.0);
     let nScale = object.params.z;
     if (nScale > 0.0) {
       let nTangent = normalize(sampled * vec3<f32>(nScale, nScale, 1.0));
@@ -684,7 +684,7 @@ fn vs_main(@builtin(vertex_index) vi : u32) -> VSOut {
 
 @fragment
 fn fs_main(input : VSOut) -> @location(0) vec4<f32> {
-  let c = textureSample(srcTex, srcSampler, input.uv).rgb;
+  let c = textureSampleLevel(srcTex, srcSampler, input.uv, 0.0).rgb;
   let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
   let w = saturate1((l - post.threshold.x) / max(post.threshold.y, 1e-4));
   return vec4<f32>(c * w, 1.0);
@@ -741,9 +741,9 @@ fn fs_main(input : VSOut) -> @location(0) vec4<f32> {
   for (var i = 0; i < 5; i = i + 1) {
     let off = post.texel.xy * f32(i);
     let w = weights[i];
-    sum = sum + textureSample(srcTex, srcSampler, input.uv + off).rgb * w;
+    sum = sum + textureSampleLevel(srcTex, srcSampler, input.uv + off, 0.0).rgb * w;
     if (i > 0) {
-      sum = sum + textureSample(srcTex, srcSampler, input.uv - off).rgb * w;
+      sum = sum + textureSampleLevel(srcTex, srcSampler, input.uv - off, 0.0).rgb * w;
     }
   }
   return vec4<f32>(sum, 1.0);
@@ -810,32 +810,32 @@ fn vs_main(@builtin(vertex_index) vi : u32) -> VSOut {
 fn luminance(c : vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)); }
 
 @fragment
-fn fs_main(input : VSOut) -> vec4<f32> {
+fn fs_main(input : VSOut) -> @location(0) vec4<f32> {
   var color = vec3<f32>(0.0);
   let res = post.texel.zw;
   if (composite.fxaa.x > 0.5) {
-    let lM = luminance(textureSample(srcTex, srcSampler, input.uv).rgb);
-    let lN = luminance(textureSample(srcTex, srcSampler, input.uv + vec2<f32>(0.0, post.texel.w)).rgb);
-    let lS = luminance(textureSample(srcTex, srcSampler, input.uv - vec2<f32>(0.0, post.texel.w)).rgb);
-    let lE = luminance(textureSample(srcTex, srcSampler, input.uv + vec2<f32>(post.texel.z, 0.0)).rgb);
-    let lW = luminance(textureSample(srcTex, srcSampler, input.uv - vec2<f32>(post.texel.z, 0.0)).rgb);
+    let lM = luminance(textureSampleLevel(srcTex, srcSampler, input.uv, 0.0).rgb);
+    let lN = luminance(textureSampleLevel(srcTex, srcSampler, input.uv + vec2<f32>(0.0, post.texel.w), 0.0).rgb);
+    let lS = luminance(textureSampleLevel(srcTex, srcSampler, input.uv - vec2<f32>(0.0, post.texel.w), 0.0).rgb);
+    let lE = luminance(textureSampleLevel(srcTex, srcSampler, input.uv + vec2<f32>(post.texel.z, 0.0), 0.0).rgb);
+    let lW = luminance(textureSampleLevel(srcTex, srcSampler, input.uv - vec2<f32>(post.texel.z, 0.0), 0.0).rgb);
     let lMin = min(lM, min(min(lN, lS), min(lE, lW)));
     let lMax = max(lM, max(max(lN, lS), max(lE, lW)));
     if (lMax - lMin > 0.08) {
       let dirs = vec2<f32>(-1.0, 1.0) * post.texel.zw;
       let blur = (
-        textureSample(srcTex, srcSampler, input.uv + dirs * 0.5).rgb +
-        textureSample(srcTex, srcSampler, input.uv - dirs * 0.5).rgb +
-        textureSample(srcTex, srcSampler, input.uv + vec2<f32>(0.0, post.texel.w)).rgb +
-        textureSample(srcTex, srcSampler, input.uv - vec2<f32>(0.0, post.texel.w)).rgb) * 0.25;
-      color = mix(textureSample(srcTex, srcSampler, input.uv).rgb, blur, 0.85);
+        textureSampleLevel(srcTex, srcSampler, input.uv + dirs * 0.5, 0.0).rgb +
+        textureSampleLevel(srcTex, srcSampler, input.uv - dirs * 0.5, 0.0).rgb +
+        textureSampleLevel(srcTex, srcSampler, input.uv + vec2<f32>(0.0, post.texel.w), 0.0).rgb +
+        textureSampleLevel(srcTex, srcSampler, input.uv - vec2<f32>(0.0, post.texel.w), 0.0).rgb) * 0.25;
+      color = mix(textureSampleLevel(srcTex, srcSampler, input.uv, 0.0).rgb, blur, 0.85);
     } else {
-      color = textureSample(srcTex, srcSampler, input.uv).rgb;
+      color = textureSampleLevel(srcTex, srcSampler, input.uv, 0.0).rgb;
     }
   } else {
-    color = textureSample(srcTex, srcSampler, input.uv).rgb;
+    color = textureSampleLevel(srcTex, srcSampler, input.uv, 0.0).rgb;
   }
-  let bloom = textureSample(bloomTex, srcSampler, input.uv).rgb;
+  let bloom = textureSampleLevel(bloomTex, srcSampler, input.uv, 0.0).rgb;
   color = color + bloom * composite.bloomVignette.x;
   color = color * composite.exposure.x;
   color = acesFilm(color);
@@ -993,7 +993,7 @@ fn vs_main(@builtin(vertex_index) vi : u32, @builtin(instance_index) ii : u32) -
 
 @fragment
 fn fs_main(input : VSOut) -> @location(0) vec4<f32> {
-  let texColor = textureSample(particleTex, texSampler, input.uv);
+  let texColor = textureSampleLevel(particleTex, texSampler, input.uv, 0.0);
   return vec4<f32>(input.color.rgb, input.color.a * texColor.a);
 }
 `,

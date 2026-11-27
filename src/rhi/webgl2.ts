@@ -67,9 +67,9 @@ const GL_COMPARE: Record<string, number> = {
   "less": 0x0201,
   "less-equal": 0x0203,
   "greater": 0x0204,
-  "greater-equal": 0x0205,
+  "greater-equal": 0x0206,
   "equal": 0x0202,
-  "not-equal": 0x0205 + 1,
+  "not-equal": 0x0205,
   "always": 0x0207,
 };
 
@@ -326,6 +326,8 @@ export class WebGL2RHIDevice implements RHIDevice {
       supportsTimestamp: false,
       supportsFloatBlend: !!gl.getExtension("EXT_float_blend"),
     };
+    gl.getExtension("EXT_color_buffer_float");
+    gl.getExtension("EXT_color_buffer_half_float");
     this.swapchain = { format: "rgba8unorm", width: 1, height: 1 };
     this.maxTextureUnits = gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) as number;
     gl.enable(gl.DEPTH_TEST);
@@ -352,8 +354,10 @@ export class WebGL2RHIDevice implements RHIDevice {
     this.canvas.height = this.swapchain.height;
   }
 
-  createBuffer(desc: { label: string; size: number; usage: number }): RHIBuffer {
-    return new GLBuffer(this.gl, desc.size, desc.usage, desc.label);
+  createBuffer(desc: { label: string; size: number; usage: number; mappedData?: ArrayBufferView }): RHIBuffer {
+    const buf = new GLBuffer(this.gl, desc.size, desc.usage, desc.label);
+    if (desc.mappedData) buf.write(desc.mappedData);
+    return buf;
   }
 
   createTexture(desc: {
@@ -392,9 +396,10 @@ export class WebGL2RHIDevice implements RHIDevice {
 
   private compileProgram(vertexSrc: string, fragmentSrc: string): WebGLProgram {
     const gl = this.gl;
+    const header = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
     const compile = (type: number, src: string): WebGLShader => {
       const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, src);
+      gl.shaderSource(shader, header + src);
       gl.compileShader(shader);
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
         const log = gl.getShaderInfoLog(shader);
@@ -418,10 +423,21 @@ export class WebGL2RHIDevice implements RHIDevice {
   private splitShaderSource(code: string): { vertex: string; fragment: string } {
     const vStart = code.indexOf("// @vertex");
     const fStart = code.indexOf("// @fragment");
-    if (vStart < 0 || fStart < 0) throw new RHIError("WebGL2 shader module must contain '// @vertex' and '// @fragment' sections");
+    if (vStart >= 0 && fStart >= 0) {
+      return {
+        vertex: code.slice(vStart + 10, fStart).trim(),
+        fragment: code.slice(fStart + 12).trim(),
+      };
+    }
+    if (code.includes("#ifdef VERT")) {
+      return {
+        vertex: "#define VERT 1\n" + code,
+        fragment: code,
+      };
+    }
     return {
-      vertex: code.slice(vStart + 10, fStart).trim(),
-      fragment: code.slice(fStart + 12).trim(),
+      vertex: code,
+      fragment: "precision highp float;\nlayout(location = 0) out vec4 o_color;\nvoid main() { o_color = vec4(1.0); }\n",
     };
   }
 
@@ -537,6 +553,7 @@ export class WebGL2RHIDevice implements RHIDevice {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.glBuffer);
       },
       draw: (vertexCount: number, instanceCount = 1, firstVertex = 0) => {
+        this.flushBindGroups();
         if (instanceCount > 1) {
           gl.drawArraysInstanced(gl.TRIANGLES, firstVertex, vertexCount, instanceCount);
         } else {
@@ -544,6 +561,7 @@ export class WebGL2RHIDevice implements RHIDevice {
         }
       },
       drawIndexed: (indexCount: number, instanceCount = 1) => {
+        this.flushBindGroups();
         const type = this.lastIndexBuffer?.glIndexType || gl.UNSIGNED_SHORT;
         if (instanceCount > 1) {
           gl.drawElementsInstanced(gl.TRIANGLES, indexCount, type, 0, instanceCount);

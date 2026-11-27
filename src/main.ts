@@ -109,6 +109,7 @@ async function bootstrap(): Promise<void> {
   const scratchCamTarget = V3.create();
   const scratchCamPos = V3.create();
   const scratchQuat = Q.create();
+  const scratchCamBack = V3.create();
   const scratchView = new Float32Array(16);
 
   function updateThirdPersonCamera(dt: number): void {
@@ -131,7 +132,8 @@ async function bootstrap(): Promise<void> {
     setLocalPosition(world, camera, scratchCamPos[0], scratchCamPos[1], scratchCamPos[2]);
     V3.sub(scratchCamTarget, playerPos, scratchCamPos);
     V3.normalize(scratchCamTarget, scratchCamTarget);
-    setLocalRotation(world, camera, Q.lookRotation(scratchQuat, scratchCamTarget, V3.create(0, 1, 0)));
+    V3.scale(scratchCamBack, scratchCamTarget, -1);
+    setLocalRotation(world, camera, Q.lookRotation(scratchQuat, scratchCamBack, V3.create(0, 1, 0)));
   }
 
   function updatePlayer(dt: number): void {
