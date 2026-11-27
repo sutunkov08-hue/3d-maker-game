@@ -1,0 +1,27 @@
+{
+  "name": "three-d-maker-engine",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Browser 3D engine: TypeScript, WebGPU with WebGL2 fallback, ECS, physics, editor",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "server": "node tools/relay-server.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.14.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.18.2",
+    "@webgpu/types": "^0.1.61",
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0",
+    "vitest": "^2.1.0",
+    "ws": "^8.23.0"
+  }
+}
